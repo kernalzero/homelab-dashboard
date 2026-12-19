@@ -66,7 +66,15 @@ async def fetch(cfg: dict) -> dict:
     async with client(cfg, headers=headers) as c:
         r = await c.get(f"{cfg['url'].rstrip('/')}/api2/json/cluster/resources")
         r.raise_for_status()
-    return parse(r.json()["data"])
+    data = parse(r.json()["data"])
+    blind = [n["name"] for n in data["nodes"] if n["online"] and not n["mem_total"]]
+    if blind and not data["guests"]:
+        # Without Sys.Audit/VM.Audit, /cluster/resources still lists nodes but with no
+        # stats and no guests. Usually a privilege-separated token with no ACL of its own.
+        raise PermissionError(
+            f"token sees node(s) {', '.join(blind)} but no stats or guests: "
+            "give the API token the PVEAuditor role on / (Datacenter > Permissions)")
+    return data
 
 
 def _first_ipv4(ifaces: list[dict]) -> str | None:

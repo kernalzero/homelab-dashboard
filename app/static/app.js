@@ -79,7 +79,7 @@ function tz(extra = {}) {
 
 function tickClock() {
   const d = new Date();
-  $("time").textContent = d.toLocaleTimeString([], tz({ hour: "2-digit", minute: "2-digit" }));
+  $("time").textContent = d.toLocaleTimeString([], tz({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
   $("date").textContent = d.toLocaleDateString([], tz({ weekday: "long", month: "short", day: "numeric" }));
 }
 
@@ -232,7 +232,7 @@ function render(state) {
   $("title").textContent = state.title;
   renderPills(state); renderWidgets(state); renderServices(state); renderPanels(state);
   tickClock();
-  $("footer").textContent = state.updated ? `Updated ${new Date(state.updated * 1000).toLocaleTimeString([], tz())}` : "Waiting for first poll…";
+  $("footer").textContent = state.updated ? `Updated ${new Date(state.updated * 1000).toLocaleTimeString([], tz({ hourCycle: "h23" }))}` : "Waiting for first poll…";
 }
 
 async function refresh() {

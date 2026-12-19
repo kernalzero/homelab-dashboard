@@ -99,3 +99,20 @@ def test_services_discovery_and_merge():
     merged = services.merge(configured, discovered)
     assert sum(1 for s in merged if s["name"].lower() == "jellyfin") == 1
     assert merged[0]["source"] == "config"
+
+
+def test_proxmox_blind_token_is_reported():
+    import asyncio, httpx
+    from app.integrations import proxmox
+
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"type": "node", "node": "pve", "status": "online"}]})
+
+    orig = proxmox.client
+    proxmox.client = lambda cfg, headers=None: httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        import pytest
+        with pytest.raises(PermissionError, match="PVEAuditor"):
+            asyncio.run(proxmox.fetch({"url": "https://pve:8006", "token_id": "a@pve!b", "token_secret": "x"}))
+    finally:
+        proxmox.client = orig
