@@ -84,12 +84,20 @@ def merge(configured, discovered) -> list[dict]:
 
     A configured tile can open a proxied name (https://app.example.com) while its
     check_url names the backend, so both count when matching discovered tiles."""
-    names = {_key(s["name"]) for s in configured}
-    hosts = {_host(u) for s in configured for u in (s.get("url"), s.get("check_url")) if u}
-    out = list(configured)
+    by_name = {_key(c["name"]): c for c in configured}
+    by_host = {_host(u): c for c in configured for u in (c.get("url"), c.get("check_url")) if u}
+    out = [dict(c) for c in configured]
+    index = {id(c): o for c, o in zip(configured, out)}
     for s in discovered:
         host = _host(s.get("url"))
-        if _key(s["name"]) in names or (host and host in hosts):
+        match = by_name.get(_key(s["name"])) or (by_host.get(host) if host else None)
+        if match is None:
+            out.append(s)
             continue
-        out.append(s)
+        # The configured tile wins, but keeps what discovery knows about the app:
+        # whether it is running and whether an update is waiting.
+        tile = index[id(match)]
+        for k in ("state", "update"):
+            if s.get(k) and not tile.get(k):
+                tile[k] = s[k]
     return out

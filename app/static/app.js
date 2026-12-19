@@ -163,7 +163,16 @@ function renderWidgets(state) {
 // ---------- services ----------
 function serviceStatus(s) {
   if (s.health) return s.health.up ? "ok" : "bad";
-  if (s.state) return s.state === "running" ? "ok" : s.state === "stopped" ? "" : "warn";
+  if (s.state) return s.state === "running" ? "ok" : ["stopped", "crashed", "error"].includes(s.state) ? "bad" : "warn";
+  return "";
+}
+
+// Whole-tile colour: red when it is down or stopped, yellow when an update is waiting.
+// Tiles with check: false and no discovered state stay neutral.
+function tileLevel(s) {
+  if (s.health && !s.health.up) return "bad";
+  if (!s.health && s.state && ["stopped", "crashed", "error"].includes(s.state)) return "bad";
+  if (s.update) return "warn";
   return "";
 }
 
@@ -181,11 +190,11 @@ function renderServices(state) {
     <div class="group"><h3>${esc(g)}</h3><div class="tiles">
       ${items.map((s) => {
         const st = serviceStatus(s);
-        const dim = s.state && s.state !== "running";
+        const lvl = tileLevel(s);
         const sub = s.health?.ms != null ? `${s.health.ms} ms` : s.health && !s.health.up ? (s.health.error || (s.health.code ? `HTTP ${s.health.code}` : "unreachable")) : s.description || (s.state ?? "");
         const tag = s.url ? "a" : "div";
         const attrs = s.url ? ` href="${esc(s.url)}" target="_blank" rel="noopener"` : "";
-        return `<${tag} class="card tile${dim ? " dim" : ""}"${attrs} title="${esc(s.description || s.url || "")}">
+        return `<${tag} class="card tile${lvl ? " " + lvl : ""}"${attrs} title="${esc(s.description || s.url || "")}">
           ${icon(s.name, s.icon)}
           <div class="meta"><span class="name">${esc(s.name)}${s.update ? '<span class="badge">update</span>' : ""}</span><span class="sub">${esc(sub)}</span></div>
           <span class="dot ${st}"></span></${tag}>`;
@@ -200,7 +209,7 @@ function renderPanels(state) {
   $("panel-guests").className = pve ? "card panel" : "";
   $("panel-guests").innerHTML = pve ? `<h2>Virtual machines & containers</h2>
     <table><thead><tr><th>Name</th><th>Type</th><th>Node</th><th class="num">CPU</th><th class="num">RAM</th><th class="num">Uptime</th></tr></thead><tbody>
-    ${pve.guests.map((g) => `<tr><td><span class="dot ${g.status === "running" ? "ok" : ""}"></span>${esc(g.name)} <span class="muted">${g.id}</span></td>
+    ${pve.guests.map((g) => `<tr class="${g.status === "running" ? "" : "bad"}"><td><span class="dot ${g.status === "running" ? "ok" : "bad"}"></span>${esc(g.name)} <span class="muted">${g.id}</span></td>
       <td>${g.kind}</td><td>${esc(g.node)}</td><td class="num">${g.status === "running" ? g.cpu + "%" : "—"}</td>
       <td class="num">${g.status === "running" ? Math.round(g.mem_pct) + "%" : "—"}</td><td class="num">${g.status === "running" ? dur(g.uptime) : esc(g.status)}</td></tr>`).join("")}
     </tbody></table>` : "";
@@ -209,7 +218,7 @@ function renderPanels(state) {
   $("panel-network").className = uf ? "card panel" : "";
   $("panel-network").innerHTML = uf ? `<h2>UniFi devices</h2>
     <table><thead><tr><th>Device</th><th>Type</th><th>IP</th><th class="num">Clients</th><th class="num">Uptime</th></tr></thead><tbody>
-    ${uf.devices.map((d) => `<tr><td><span class="dot ${d.online ? "ok" : "bad"}"></span>${esc(d.name)}${d.upgradable ? '<span class="badge">update</span>' : ""}<div class="muted" style="font-size:11px;margin-left:14px">${esc(d.model || "")}</div></td>
+    ${uf.devices.map((d) => `<tr class="${!d.online ? "bad" : d.upgradable ? "warn" : ""}"><td><span class="dot ${!d.online ? "bad" : d.upgradable ? "warn" : "ok"}"></span>${esc(d.name)}${d.upgradable ? '<span class="badge">update</span>' : ""}<div class="muted" style="font-size:11px;margin-left:14px">${esc(d.model || "")}</div></td>
       <td>${esc(d.type || "")}</td><td>${esc(d.ip || "")}</td><td class="num">${d.online ? d.clients : "—"}</td><td class="num">${d.online ? dur(d.uptime) : "offline"}</td></tr>`).join("")}
     </tbody></table>` : "";
 

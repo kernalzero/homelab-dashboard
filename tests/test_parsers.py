@@ -127,3 +127,16 @@ def test_merge_matches_check_url_and_loose_names():
     other = [{"name": "kavita", "url": "http://10.0.1.17:5000", "source": "proxmox"}]
     merged = services.merge(configured, by_host + by_name + other)
     assert [s["name"] for s in merged] == ["Uptime Kuma", "kavita"]
+
+
+def test_merge_keeps_discovered_state_and_update():
+    from app import services
+    configured = [{"name": "Calibre", "url": "https://calibre.slater.farm",
+                   "check_url": "http://10.0.1.10:32015/", "source": "config"}]
+    discovered = [{"name": "Calibre", "url": "http://10.0.1.10:32015/", "source": "truenas",
+                   "state": "running", "update": True}]
+    merged = services.merge(configured, discovered)
+    assert len(merged) == 1
+    assert merged[0]["url"] == "https://calibre.slater.farm"
+    assert merged[0]["update"] is True and merged[0]["state"] == "running"
+    assert "update" not in configured[0]  # input left untouched
