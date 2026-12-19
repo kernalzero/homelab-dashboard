@@ -69,14 +69,27 @@ def from_proxmox(pve: dict | None, ips: dict) -> list[dict]:
     return out
 
 
+def _host(url: str | None) -> str:
+    """host[:port] of a URL, without scheme or path."""
+    return (url or "").split("//", 1)[-1].split("/", 1)[0].lower()
+
+
+def _key(name: str) -> str:
+    """Name with separators dropped, so "uptimekuma" matches "Uptime Kuma"."""
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
 def merge(configured, discovered) -> list[dict]:
-    """Configured tiles win; drop discovered tiles that point at the same thing."""
-    names = {_slug(s["name"]) for s in configured}
-    hosts = {s["url"].split("//", 1)[-1].rstrip("/") for s in configured if s.get("url")}
+    """Configured tiles win; drop discovered tiles that point at the same thing.
+
+    A configured tile can open a proxied name (https://app.example.com) while its
+    check_url names the backend, so both count when matching discovered tiles."""
+    names = {_key(s["name"]) for s in configured}
+    hosts = {_host(u) for s in configured for u in (s.get("url"), s.get("check_url")) if u}
     out = list(configured)
     for s in discovered:
-        host = (s.get("url") or "").split("//", 1)[-1].rstrip("/")
-        if _slug(s["name"]) in names or (host and host in hosts):
+        host = _host(s.get("url"))
+        if _key(s["name"]) in names or (host and host in hosts):
             continue
         out.append(s)
     return out

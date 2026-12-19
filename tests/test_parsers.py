@@ -116,3 +116,14 @@ def test_proxmox_blind_token_is_reported():
             asyncio.run(proxmox.fetch({"url": "https://pve:8006", "token_id": "a@pve!b", "token_secret": "x"}))
     finally:
         proxmox.client = orig
+
+
+def test_merge_matches_check_url_and_loose_names():
+    from app import services
+    configured = [{"name": "Uptime Kuma", "url": "https://uptime.slater.farm",
+                   "check_url": "http://10.0.1.171:3001", "source": "config"}]
+    by_host = [{"name": "kuma-lxc", "url": "http://10.0.1.171:3001/", "source": "proxmox"}]
+    by_name = [{"name": "uptimekuma", "url": None, "source": "proxmox"}]
+    other = [{"name": "kavita", "url": "http://10.0.1.17:5000", "source": "proxmox"}]
+    merged = services.merge(configured, by_host + by_name + other)
+    assert [s["name"] for s in merged] == ["Uptime Kuma", "kavita"]
