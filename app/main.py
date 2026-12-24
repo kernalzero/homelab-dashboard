@@ -40,21 +40,25 @@ async def _poll_proxmox(cfgs):
     return merged
 
 
-async def _run(name, coro_fn, interval):
+async def _run(name, coro_fn, interval, first_data):
     while True:
         entry = state["integrations"].setdefault(name, {})
         try:
+            had_data = bool(entry.get("data"))
             entry["data"] = await coro_fn()
             entry["error"] = None
             entry["updated"] = time.time()
+            if not had_data:
+                first_data.set()  # rebuild tiles now, not a full interval later
         except Exception as e:  # keep last good data, surface the error
             log.warning("%s poll failed: %s", name, e)
             entry["error"] = f"{type(e).__name__}: {e}"
         await asyncio.sleep(interval)
 
 
-async def _services_loop(cfg, interval):
+async def _services_loop(cfg, interval, first_data):
     while True:
+        first_data.clear()
         integ = state["integrations"]
         pve = (integ.get("proxmox") or {}).get("data")
         tn = (integ.get("truenas") or {}).get("data")
@@ -71,7 +75,10 @@ async def _services_loop(cfg, interval):
             log.warning("health checks failed: %s", e)
         state["services"] = svc
         state["updated"] = time.time()
-        await asyncio.sleep(interval)
+        try:
+            await asyncio.wait_for(first_data.wait(), interval)
+        except asyncio.TimeoutError:
+            pass
 
 
 @asynccontextmanager
@@ -83,13 +90,14 @@ async def lifespan(app: FastAPI):
     else:
         cfg = load_config()
         poll = cfg.get("poll_seconds", 30)
+        first_data = asyncio.Event()
         if cfg.get("unifi"):
-            tasks.append(_run("unifi", lambda: unifi.fetch(cfg["unifi"]), poll))
+            tasks.append(_run("unifi", lambda: unifi.fetch(cfg["unifi"]), poll, first_data))
         if pve := _as_list(cfg.get("proxmox")):
-            tasks.append(_run("proxmox", lambda: _poll_proxmox(pve), poll))
+            tasks.append(_run("proxmox", lambda: _poll_proxmox(pve), poll, first_data))
         if cfg.get("truenas"):
-            tasks.append(_run("truenas", lambda: truenas.fetch(cfg["truenas"]), max(poll, 60)))
-        tasks.append(_services_loop(cfg, cfg.get("check_seconds", 60)))
+            tasks.append(_run("truenas", lambda: truenas.fetch(cfg["truenas"]), max(poll, 60), first_data))
+        tasks.append(_services_loop(cfg, cfg.get("check_seconds", 60), first_data))
         state["title"] = cfg.get("title", "Homelab")
     running = [asyncio.create_task(t) for t in tasks]
     yield

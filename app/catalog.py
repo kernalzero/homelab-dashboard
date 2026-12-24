@@ -100,6 +100,10 @@ def match(name: str):
     return None
 
 
+def is_exact(name: str, key: str) -> bool:
+    return _norm(name) == key
+
+
 def icon_for(name: str) -> str | None:
     m = match(name)
     return m[1][3] if m else None

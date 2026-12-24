@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 import websockets
 
+from .. import catalog
 from .common import client, pct
 
 ALERT_LEVELS = ["INFO", "NOTICE", "WARNING", "ERROR", "CRITICAL", "ALERT", "EMERGENCY"]
@@ -25,6 +26,32 @@ def _ts(v):
 
 def _parsed(v):
     return v.get("parsed") if isinstance(v, dict) else v
+
+
+def _published(app) -> dict:
+    """{container_port: host_port} for the TCP ports an app exposes on the LAN."""
+    out = {}
+    for p in (app.get("active_workloads") or {}).get("used_ports") or []:
+        if p.get("protocol", "tcp") != "tcp":
+            continue
+        for h in p.get("host_ports") or []:
+            if h.get("host_port") and h.get("host_ip") not in ("127.0.0.1", "::1"):
+                out.setdefault(p.get("container_port"), h["host_port"])
+    return out
+
+
+def _guess_url(app, all_ports, host):
+    """Web UI link for an app without a portal (YAML installs rarely declare one):
+    the published port that maps to the app's well-known one."""
+    m = catalog.match(app.get("name"))
+    if not (m and host and m[1][0]):
+        return None
+    key, (port, scheme, path, _) = m
+    host_port = _published(app).get(port)
+    if not host_port and catalog.is_exact(app.get("name"), key):
+        # Behind a VPN container the ports are published by that other app.
+        host_port = all_ports.get(port)
+    return f"{scheme}://{host}:{host_port}{path or '/'}" if host_port else None
 
 
 def parse(info, pools, datasets, alerts, apps, replications, host):
@@ -60,6 +87,10 @@ def parse(info, pools, datasets, alerts, apps, replications, host):
         and ALERT_LEVELS.index(a["level"]) >= min_level
     ]
 
+    all_ports = {}
+    for a in apps:
+        for c, h in _published(a).items():
+            all_ports.setdefault(c, h)
     out_apps = []
     for a in apps:
         portals = a.get("portals") or {}
@@ -67,6 +98,7 @@ def parse(info, pools, datasets, alerts, apps, replications, host):
         if url and host:
             # Portals are reported against 0.0.0.0; point them at the NAS.
             url = url.replace("0.0.0.0", host)
+        url = url or _guess_url(a, all_ports, host)
         meta = a.get("metadata") or {}
         # Apps installed via YAML all report the title "Custom App" and a generic icon;
         # use the name they were installed under instead.

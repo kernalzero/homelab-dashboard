@@ -140,3 +140,22 @@ def test_merge_keeps_discovered_state_and_update():
     assert merged[0]["url"] == "https://calibre.slater.farm"
     assert merged[0]["update"] is True and merged[0]["state"] == "running"
     assert "update" not in configured[0]  # input left untouched
+
+
+def _yaml_app(name, *ports):
+    return {"name": name, "custom_app": True, "state": "RUNNING", "active_workloads": {"used_ports": [
+        {"container_port": c, "protocol": "tcp", "host_ports": [{"host_port": h, "host_ip": ip}]}
+        for c, h, ip in ports]}}
+
+
+def test_truenas_yaml_app_link_comes_from_published_port():
+    apps = [
+        _yaml_app("sonarr", (8989, 18989, "0.0.0.0")),
+        _yaml_app("radarr", (7878, 7878, "127.0.0.1")),               # not reachable from the LAN
+        _yaml_app("prowlarr"),                                         # published by the VPN app
+        _yaml_app("vpn", (9696, 9696, "0.0.0.0"), (2283, 30041, "0.0.0.0")),
+        _yaml_app("immich-folder-album-creator"),                      # helper, not Immich itself
+    ]
+    urls = {a["name"]: a["url"] for a in truenas.parse({}, [], [], [], apps, [], "nas.lan")["apps"]}
+    assert urls == {"sonarr": "http://nas.lan:18989/", "radarr": None, "prowlarr": "http://nas.lan:9696/",
+                    "vpn": None, "immich-folder-album-creator": None}
